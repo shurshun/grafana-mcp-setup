@@ -73,6 +73,8 @@ jobs:
           cache: false
       - name: Build and scan verified Cosign
         run: bash .github/scripts/install-release-cosign.sh
+      - name: Build and scan verified Syft
+        run: bash .github/scripts/install-release-syft.sh
       - name: Smoke-test local signing without publication
         run: |
           set -euo pipefail
@@ -94,6 +96,20 @@ jobs:
             echo 'Tampered data was incorrectly accepted' >&2
             exit 1
           fi
+
+      - name: Smoke-test SPDX generation without publication
+        run: |
+          set -euo pipefail
+          smoke=$(mktemp -d)
+          trap 'rm -rf "$smoke"' EXIT
+          export SYFT_CHECK_FOR_APP_UPDATE=false
+          syft "registry:gcr.io/distroless/static@sha256:aafe993665bf6200db38a02c11a9351e782a84b6a45e7f33b6695638c88e3931" \
+            -o "spdx-json=$smoke/image.spdx.json"
+          jq -e '.spdxVersion == "SPDX-2.3" and (.packages | length > 0)' "$smoke/image.spdx.json"
+          # Exercise archive SBOM generation as used by GoReleaser.
+          tar -czf "$smoke/govulncheck.tar.gz" -C "$(dirname "$(command -v govulncheck)")" govulncheck
+          syft "$smoke/govulncheck.tar.gz" -o "spdx-json=$smoke/archive.spdx.json"
+          jq -e '.spdxVersion == "SPDX-2.3" and (.packages | length > 1)' "$smoke/archive.spdx.json"
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
@@ -124,9 +140,8 @@ jobs:
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Build and scan verified Cosign
         run: bash .github/scripts/install-release-cosign.sh
-      - uses: anchore/sbom-action/download-syft@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
-        with:
-          syft-version: v1.51.1
+      - name: Build and scan verified Syft
+        run: bash .github/scripts/install-release-syft.sh
       - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5.0.1
         with:
           version: v4.0.0
