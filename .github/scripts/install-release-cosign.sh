@@ -19,12 +19,23 @@ readonly VULN_MOD_SUM='h1:deI1+msYNevCuipdZeBMI1N1btUfe3d0Oj4pxrdkSQ8='
 tool_dir=$(mktemp -d "$RUNNER_TEMP/release-cosign.XXXXXX")
 work="$tool_dir/work"
 mkdir -p "$work" "$tool_dir/bin"
-trap 'rm -rf "$work"' EXIT
+cleanup() {
+  local status=$?
+  trap - EXIT
+  # Go normally makes module-cache directories read-only. Preserve the
+  # original build/scan result while safely removing our own temp directory.
+  if ! chmod -R u+w -- "$work" || ! rm -rf -- "$work"; then
+    echo 'Failed to remove the temporary release-tool build directory' >&2
+    if [[ "$status" == 0 ]]; then status=1; fi
+  fi
+  exit "$status"
+}
+trap cleanup EXIT
 cd "$work"
 
 # Authenticate public module downloads against the official Go transparency
 # log. Do not use repository-specific Go config or auto-download a toolchain.
-export GOENV=off GOWORK=off GOFLAGS='' GO111MODULE=on GOTOOLCHAIN=local CGO_ENABLED=0
+export GOENV=off GOWORK=off GOFLAGS=-modcacherw GO111MODULE=on GOTOOLCHAIN=local CGO_ENABLED=0
 export GOPROXY=https://proxy.golang.org GOSUMDB=sum.golang.org
 export GOPRIVATE='' GONOPROXY='' GONOSUMDB='' GOINSECURE=''
 export GOBIN="$tool_dir/bin"
@@ -44,10 +55,25 @@ verify_module() {
 verify_module "$COSIGN_MODULE" "$COSIGN_VERSION" "$COSIGN_SUM" "$COSIGN_MOD_SUM"
 verify_module "$VULN_MODULE" "$VULN_VERSION" "$VULN_SUM" "$VULN_MOD_SUM"
 
-go install -trimpath \
+# Dependency download output can be large; keep CI errors readable without
+# losing the actual command exit code.
+run_build() {
+  local log="$work/build.log" status
+  if "$@" > "$log" 2>&1; then
+    tail -n 20 "$log"
+  else
+    status=$?
+    tail -n 120 "$log" >&2
+    return "$status"
+  fi
+}
+
+echo 'Building verified Cosign module'
+run_build go install -trimpath \
   -ldflags "-X sigs.k8s.io/release-utils/version.gitVersion=$COSIGN_VERSION -X sigs.k8s.io/release-utils/version.gitCommit=$COSIGN_COMMIT -X sigs.k8s.io/release-utils/version.gitTreeState=clean" \
   "$COSIGN_MODULE/cmd/cosign@$COSIGN_VERSION"
-go install -trimpath "$VULN_MODULE/cmd/govulncheck@$VULN_VERSION"
+echo 'Building verified govulncheck module'
+run_build go install -trimpath "$VULN_MODULE/cmd/govulncheck@$VULN_VERSION"
 
 # Check the actual built binary, not just the installer/checkout version.
 build_info=$(go version -m "$GOBIN/cosign")
@@ -55,6 +81,7 @@ printf '%s\n' "$build_info"
 test "$(awk 'NR==1 {print $NF}' <<< "$build_info")" = "$go_version"
 awk -v m="$COSIGN_MODULE" -v v="$COSIGN_VERSION" -v s="$COSIGN_SUM" \
   '$1 == "mod" && $2 == m && $3 == v && $4 == s {found=1} END {exit !found}' <<< "$build_info"
+echo 'Scanning release Cosign binary'
 "$GOBIN/govulncheck" -mode=binary "$GOBIN/cosign"
 "$GOBIN/cosign" version
 printf '%s\n' "$GOBIN" >> "$GITHUB_PATH"
