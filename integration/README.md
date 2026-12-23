@@ -18,11 +18,13 @@ to both application pods during the Lease and flash-cookie test. Do not reuse
 these credentials or settings.
 
 GitHub Actions runs the suite through `.github/workflows/integration.yml`. For a
-local run, ports 80 and 443 must be free and Docker must be available.
+local run, Docker must be available. kind allocates two free loopback ports for
+HTTP and HTTPS, so ports 80 and 443 do not need to be free.
 
 ```bash
 docker build -f Dockerfile.local -t grafana-mcp-setup:integration .
 kind create cluster --name integration --config integration/kind.yaml
+source integration/gateway-ports.sh
 kind load docker-image grafana-mcp-setup:integration --name integration
 helm install envoy-gateway oci://docker.io/envoyproxy/gateway-helm \
   --version v1.9.0 --namespace envoy-gateway-system --create-namespace \
@@ -56,9 +58,11 @@ Use a fresh disposable cluster for each combination. Set a dedicated
 `KUBECONFIG` when running locally so fixtures cannot target a company cluster.
 
 The browser maps `app.integration`, `keycloak.integration`, and
-`grafana.integration` to the kind NodePort. Cluster workloads resolve the same
-names through Kubernetes service DNS. This keeps issuer and callback URLs
-identical on both sides of the browser redirect.
+`grafana.integration` to the dynamically allocated loopback ports forwarding to
+the kind NodePorts. Cluster workloads resolve the same names through Kubernetes
+service DNS. Transport remapping preserves the original URL, HTTP Host and TLS
+server name, so issuer and callback URLs remain identical on both sides of the
+browser redirect.
 
 The workflow does not retain browser traces, screenshots, videos, Kubernetes
 logs, or HTML because they could contain a one-time Grafana token or OIDC

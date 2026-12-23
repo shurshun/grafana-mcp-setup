@@ -36,6 +36,12 @@ jobs:
           cluster_name: integration
           config: integration/kind.yaml
 
+      - name: Discover integration gateway ports
+        run: |
+          source integration/gateway-ports.sh
+          printf 'INTEGRATION_HTTP_PORT=%s\nINTEGRATION_HTTPS_PORT=%s\n' \
+            "$INTEGRATION_HTTP_PORT" "$INTEGRATION_HTTPS_PORT" >> "$GITHUB_ENV"
+
       - name: Load application image
         run: kind load docker-image grafana-mcp-setup:integration --name integration
 

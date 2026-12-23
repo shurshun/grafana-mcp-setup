@@ -25,7 +25,8 @@ if (!['legacy', 'iam'].includes(GRAFANA_API_MODE)) {
 }
 
 function requestThroughGateway(host, path, options = {}) {
-  return requestLocal(options.tls ? 443 : 80, path, {
+  const gatewayPort = Number(options.tls ? process.env.INTEGRATION_HTTPS_PORT : process.env.INTEGRATION_HTTP_PORT);
+  return requestLocal(gatewayPort, path, {
     ...options,
     headers: { host, ...(options.headers || {}) },
   });

@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+: "${INTEGRATION_HTTP_PORT:?source integration/gateway-ports.sh first}"
+: "${INTEGRATION_HTTPS_PORT:?source integration/gateway-ports.sh first}"
+
 namespace=integration
 release=grafana-mcp-setup
 grafana_api_mode=${GRAFANA_API_MODE:-legacy}
@@ -221,11 +224,11 @@ app_port_forward_pid=$!
 
 for _ in {1..60}; do
   if curl --fail --silent --show-error \
-    --resolve keycloak.integration:80:127.0.0.1 \
+    --connect-to "keycloak.integration:80:127.0.0.1:${INTEGRATION_HTTP_PORT}" \
     http://keycloak.integration/realms/integration/.well-known/openid-configuration >/dev/null && \
      curl --fail --silent --show-error http://127.0.0.1:18080/readyz >/dev/null; then
     curl --fail --insecure --silent --show-error \
-      --resolve app.integration:443:127.0.0.1 \
+      --connect-to "app.integration:443:127.0.0.1:${INTEGRATION_HTTPS_PORT}" \
       https://app.integration/setup-mcp >/dev/null && exit 0
   fi
   sleep 1
