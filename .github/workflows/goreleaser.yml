@@ -58,6 +58,43 @@ jobs:
           name: coverage
           path: coverage.out
 
+  release-tools:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - name: Build and scan verified Cosign
+        run: bash .github/scripts/install-release-cosign.sh
+      - name: Smoke-test local signing without publication
+        run: |
+          set -euo pipefail
+          smoke=$(mktemp -d)
+          trap 'rm -rf "$smoke"' EXIT
+          cd "$smoke"
+          # Disposable local test key only. The release job still uses keyless
+          # signing with its original identity and transparency-log checks.
+          export COSIGN_PASSWORD=release-tools-smoke-only
+          printf 'release tooling smoke test\n' > blob
+          cosign generate-key-pair
+          cosign sign-blob --key cosign.key --use-signing-config=false --tlog-upload=false \
+            --bundle bundle.sigstore.json --yes blob
+          cosign verify-blob --key cosign.pub --bundle bundle.sigstore.json \
+            --rekor-threshold=0 --timestamp-threshold=0 --offline blob
+          printf 'tampered\n' > blob
+          if cosign verify-blob --key cosign.pub --bundle bundle.sigstore.json \
+            --rekor-threshold=0 --timestamp-threshold=0 --offline blob; then
+            echo 'Tampered data was incorrectly accepted' >&2
+            exit 1
+          fi
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
     needs:
@@ -65,6 +102,7 @@ jobs:
       - test
       - integration
       - chart
+      - release-tools
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -84,7 +122,8 @@ jobs:
 
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Build and scan verified Cosign
+        run: bash .github/scripts/install-release-cosign.sh
       - uses: anchore/sbom-action/download-syft@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
         with:
           syft-version: v1.51.1
