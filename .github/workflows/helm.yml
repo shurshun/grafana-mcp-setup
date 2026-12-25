@@ -8,10 +8,14 @@ on:
     paths:
       - 'charts/**'
       - '.github/workflows/helm.yml'
+      - '.github/scripts/install-chart-testing.sh'
+      - '.github/scripts/chart-testing-requirements.txt'
   pull_request:
     paths:
       - 'charts/**'
       - '.github/workflows/helm.yml'
+      - '.github/scripts/install-chart-testing.sh'
+      - '.github/scripts/chart-testing-requirements.txt'
 
 concurrency:
   group: chart-${{ github.workflow }}-${{ github.ref }}
@@ -35,9 +39,15 @@ jobs:
 
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
-          python-version: '3.x'
+          python-version: '3.15.3'
 
-      - uses: helm/chart-testing-action@6ec842c01de15ebb84c8627d2744a0c2f2755c9f # v2
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with:
+          go-version: '1.27.5'
+          cache: false
+
+      - name: Build and scan verified chart-testing
+        run: bash .github/scripts/install-chart-testing.sh
 
       - name: Lint chart
         # The release tag supplies chart and app versions during packaging.
@@ -58,11 +68,6 @@ jobs:
           --set securityPolicy.enabled=true
           --set securityPolicy.clientSecret=ci-not-a-real-secret
           > rendered.yaml
-
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
-        with:
-          go-version: '1.27.5'
-          cache: false
 
       - name: Validate rendered manifests
         run: |
